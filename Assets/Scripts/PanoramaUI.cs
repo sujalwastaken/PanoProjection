@@ -25,9 +25,14 @@ public class PanoramaUI : MonoBehaviour
 
     // Dimensions
     private float uiWidth = 450f;
-    private float baseHeight = 630f;
+    private float baseHeight = 600f; 
     private float colorPickerHeight = 120f; 
-    private float gridControlsHeight = 220f; 
+    private float gridControlsHeight = 280f;
+
+    // --- NEW: String states for the text fields to prevent typing bugs ---
+    private string rotXStr = "0";
+    private string rotYStr = "0";
+    private string rotZStr = "0";
 
     void Start()
     {
@@ -65,11 +70,21 @@ public class PanoramaUI : MonoBehaviour
 
     void OnGUI()
     {
+        // --- NEW: UN-FOCUS ON ENTER ---
+        // Catch the Enter key globally before any text field consumes it
+        if (Event.current.type == EventType.KeyDown && (Event.current.keyCode == KeyCode.Return || Event.current.keyCode == KeyCode.KeypadEnter))
+        {
+            if (GUI.GetNameOfFocusedControl() != "")
+            {
+                GUI.FocusControl(null); // Drop focus
+                Event.current.Use();    // Consume the event so it doesn't trigger other shortcuts
+            }
+        }
+
         GUI.backgroundColor = uiBackgroundColor;
         GUI.contentColor = textColor;
         GUI.skin.label.fontSize = 21;
 
-        // Init Custom Style once
         if (hueSliderStyle == null) {
             hueSliderStyle = new GUIStyle(GUI.skin.horizontalSlider);
             hueSliderStyle.normal.background = hueRainbowTexture;
@@ -83,7 +98,6 @@ public class PanoramaUI : MonoBehaviour
             return; 
         }
 
-        // --- DYNAMIC HEIGHT CALCULATION ---
         bool showGridControls = painter.showGrid || painter.enableSnapping;
         bool showColorPicker = !painter.isEraser; 
 
@@ -108,7 +122,6 @@ public class PanoramaUI : MonoBehaviour
             string colorTag = "";
             string endTag = "";
 
-            // Only apply color tags if we cross the thresholds
             if (ramPct >= MemoryFailSafe.Instance.criticalBlockPercent) 
             {
                 colorTag = "<color=red>";
@@ -152,7 +165,6 @@ public class PanoramaUI : MonoBehaviour
         DrawLabelWithShadow("Undo: [Ctrl+Z]  |  Redo: [Ctrl+Shift+Z]");
         DrawLabelWithShadow("Save: [Ctrl+S]  |  Load: [Ctrl+D]");
         GUILayout.Space(5);
-        DrawLabelWithShadow("Align Grid to View: [Shift+G]");
         DrawLabelWithShadow("Temp Snap: Hold [Shift]"); 
         DrawLabelWithShadow("Straight Line: Hold [Alt]"); 
 
@@ -178,37 +190,31 @@ public class PanoramaUI : MonoBehaviour
             DrawLabelWithShadow($"Brush Size: {painter.brushSize:F0}");
             painter.brushSize = GUILayout.HorizontalSlider(painter.brushSize, 1f, 200f);
             
-            GUILayout.Space(5); // Add space between slider and toggle
+            GUILayout.Space(5); 
 
-            // Color Logic: Green if ON, normal text color if OFF
             Color originalColor = GUI.color;
             if (painter.useSmartBrush) GUI.color = Color.green;
             
             painter.useSmartBrush = GUILayout.Toggle(painter.useSmartBrush, " Smart Brush (Scale with FOV)");
             
-            GUI.color = originalColor; // Reset color
+            GUI.color = originalColor; 
             GUILayout.Space(5);
             
             // --- COLOR PICKER ---
             GUILayout.BeginVertical(GUI.skin.box);
             DrawLabelWithShadow("Brush Color");
             
-            // --- SINGLE HUE SLIDER ---
             GUILayout.Space(5);
             
-            // Get current Hue
             float h, s, v;
             Color.RGBToHSV(painter.drawColor, out h, out s, out v);
             
             GUILayout.BeginHorizontal();
-            // Use custom rainbow style
             float newH = GUILayout.HorizontalSlider(h, 0f, 1f, hueSliderStyle, GUI.skin.horizontalSliderThumb);
             GUILayout.EndHorizontal();
 
-            // Only update if changed (Prevents button conflict)
             if (Mathf.Abs(newH - h) > 0.001f)
             {
-                // Force full saturation/value when picking from Hue slider
                 painter.drawColor = Color.HSVToRGB(newH, 1f, 1f);
             }
 
@@ -223,7 +229,6 @@ public class PanoramaUI : MonoBehaviour
             GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
 
-            // Quick Presets
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("Red")) painter.drawColor = Color.red;
             if (GUILayout.Button("Green")) painter.drawColor = Color.green;
@@ -234,45 +239,64 @@ public class PanoramaUI : MonoBehaviour
             GUILayout.EndVertical();
         }
 
-        // --- Grid Controls (Conditional) ---
+        // --- Grid Controls ---
         if (showGridControls)
         {
             GUILayout.Space(15);
             Color originalColor = GUI.color;
             
-            // 1. Subdivisions
             DrawLabelWithShadow($"Grid Subdivisions: {painter.gridSubdivisions}");
             painter.gridSubdivisions = (int)GUILayout.HorizontalSlider(painter.gridSubdivisions, 1, 32);
 
-            // 2. Thickness
             DrawLabelWithShadow($"Grid Thickness: {painter.gridThickness:F2}");
             painter.gridThickness = GUILayout.HorizontalSlider(painter.gridThickness, 0.1f, 5.0f); 
 
-            // 3. Opacity
             DrawLabelWithShadow($"Grid Opacity: {painter.gridOpacity:F2}");
             painter.gridOpacity = GUILayout.HorizontalSlider(painter.gridOpacity, 0.0f, 1.0f);
 
-            // 4. Falloff
             DrawLabelWithShadow($"Grid Falloff (Depth Fade): {painter.gridFalloff:F3}");
             painter.gridFalloff = GUILayout.HorizontalSlider(painter.gridFalloff, 0.001f, 0.5f);
 
             GUILayout.Space(5);
 
-            // 5. Grid Axis Mode Selector (Click to cycle)
             GUI.color = Color.cyan;
             if (GUILayout.Button($"Grid Mode: {painter.activeGridAxis.ToString()}"))
             {
                 int nextMode = (int)painter.activeGridAxis + 1;
-                if (nextMode > 6) nextMode = 0; // Wraps back to 0 after mode 6
+                if (nextMode > 6) nextMode = 0; 
                 painter.activeGridAxis = (PanoramaPaintGPU.GridAxisMode)nextMode;
-                
             }
 
-            // 6. Diagonals Mode
             GUI.color = (painter.useDiagonalSnapping) ? Color.green : textColor;
             painter.useDiagonalSnapping = GUILayout.Toggle(painter.useDiagonalSnapping, " 45° Snap / Diagonals [F]");
             
-            GUI.color = originalColor; 
+            GUI.color = (painter.useRotatedGrid) ? Color.green : textColor;
+            painter.useRotatedGrid = GUILayout.Toggle(painter.useRotatedGrid, " Custom Grid Rotation [Shift+G]");
+            GUI.color = originalColor;
+
+            if (painter.useRotatedGrid)
+            {
+                GUILayout.Space(5);
+                
+                // --- NEW COMPACT TEXT FIELD ROW ---
+                GUILayout.BeginHorizontal();
+                DrawLabelWithShadow("X:", 20);
+                painter.gridRotation.x = DrawFloatField("RotX", painter.gridRotation.x, ref rotXStr);
+                
+                GUILayout.Space(10);
+                
+                DrawLabelWithShadow("Y:", 20);
+                painter.gridRotation.y = DrawFloatField("RotY", painter.gridRotation.y, ref rotYStr);
+                
+                GUILayout.Space(10);
+                
+                DrawLabelWithShadow("Z:", 20);
+                painter.gridRotation.z = DrawFloatField("RotZ", painter.gridRotation.z, ref rotZStr);
+                
+                GUILayout.FlexibleSpace();
+                GUILayout.EndHorizontal();
+                // ----------------------------------
+            }
         }
 
         GUILayout.EndVertical();
@@ -293,5 +317,31 @@ public class PanoramaUI : MonoBehaviour
         GUI.Label(new Rect(rect.x + 1, rect.y + 1, rect.width, rect.height), text);
         GUI.color = old;
         GUI.Label(rect, text);
+    }
+
+    // --- NEW: Safe Text Field Method for Floats ---
+    private float DrawFloatField(string controlName, float currentValue, ref string stringState)
+    {
+        GUI.SetNextControlName(controlName);
+        
+        // If this exact text box isn't being typed in right now, force it to match the actual float.
+        // This ensures external changes (like undo/redo or UI toggles) update the text properly.
+        if (GUI.GetNameOfFocusedControl() != controlName)
+        {
+            stringState = currentValue.ToString("0.##");
+        }
+
+        // Draw the field and capture the raw string
+        string newString = GUILayout.TextField(stringState, GUILayout.Width(60));
+        stringState = newString;
+
+        // Attempt to parse. InvariantCulture ensures the decimal point is always '.'
+        if (float.TryParse(newString, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out float result))
+        {
+            return result;
+        }
+        
+        // If parsing fails (e.g. user typed "-"), return the old value but leave stringState alone so they can finish typing
+        return currentValue;
     }
 }

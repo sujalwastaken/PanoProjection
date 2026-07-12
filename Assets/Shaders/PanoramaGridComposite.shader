@@ -44,12 +44,10 @@ Shader "Hidden/PanoramaGridComposite"
                 return float3(cosLat * sin(lon), sin(lat), cosLat * cos(lon));
             }
 
-            // --- FIXED: 100% SOLID PLUS SIGNS ---
-            void DrawPlusVP(float3 localDir, float3 vpDir, fixed4 color, float size, inout fixed4 vpLayer) {
+            void DrawPlusVP(float3 localDir, float3 vpDir, fixed4 color, float size, float screenStretch, inout fixed4 vpLayer) {
                 float angle = acos(clamp(abs(dot(localDir, normalize(vpDir))), 0.0, 1.0));
                 if (angle > size) return;
 
-                // Calculate orthogonal axes to draw the cross
                 float3 up = (abs(vpDir.y) > 0.9) ? float3(1,0,0) : float3(0,1,0);
                 float3 right = normalize(cross(vpDir, up));
                 up = normalize(cross(right, vpDir));
@@ -58,47 +56,45 @@ Shader "Hidden/PanoramaGridComposite"
                 float dy = abs(dot(localDir, up));
 
                 float thickness = size * 0.15 * max(0.5, _Thickness); 
-                float fwX = fwidth(dx) * 1.5; // Slight padding for clean Anti-Aliasing
-                float fwY = fwidth(dy) * 1.5;
-                float fwAngle = fwidth(angle) * 1.5;
+                
+                float fwX = (abs(ddx(dx)) * screenStretch + abs(ddy(dx))) * 1.5; 
+                float fwY = (abs(ddx(dy)) * screenStretch + abs(ddy(dy))) * 1.5;
+                float fwAngle = (abs(ddx(angle)) * screenStretch + abs(ddy(angle))) * 1.5;
 
-                // Solid fill with crisp anti-aliased edges (No more internal fading)
                 float lineX = 1.0 - smoothstep(thickness - fwY, thickness + fwY, dy);
                 float lineY = 1.0 - smoothstep(thickness - fwX, thickness + fwX, dx);
-
-                // Hard, solid cutoff at the tips of the cross
                 float alpha = max(lineX, lineY) * (1.0 - smoothstep(size - fwAngle, size, angle));
                 
                 vpLayer = max(vpLayer, alpha * color);
             }
 
-            void DrawPlane(float u, float v, float n, fixed4 colU, fixed4 colV, float planeMask, float baseLineW, inout fixed4 layer) {
+            void DrawPlane(float u, float v, float n, fixed4 colU, fixed4 colV, float planeMask, float baseLineW, float screenStretch, inout fixed4 layer) {
                 if (planeMask < 0.5 || abs(n) < 0.0001) return;
                 
                 float2 uv = float2(u, v) / abs(n) * _Subdivisions;
-                float2 dist = abs(frac(uv + 0.5) - 0.5);
-                float2 fw = fwidth(uv);
+                float2 uvGrid = uv * 2.0; 
+                float2 dist = abs(frac(uvGrid + 0.5) - 0.5);
+                
+                float2 fw = abs(ddx(uvGrid)) * screenStretch + abs(ddy(uvGrid));
+                fw = max(fw, 0.0001); 
                 
                 float depth = abs(n);
                 float fadeOpacity = smoothstep(_Falloff * 0.1, _Falloff + 0.001, depth); 
-                
                 float lineW = baseLineW * smoothstep(0.0, 0.4, depth); 
                 
-                float fadeX = smoothstep(1.0, 0.2, fw.x);
-                float fadeY = smoothstep(1.0, 0.2, fw.y);
+                float2 lines = 1.0 - smoothstep(fw * max(0.01, lineW - 0.5), fw * (lineW + 1.0), dist);
 
-                float2 lines = smoothstep(fw * (lineW + 1.0), fw * max(0.01, lineW - 0.5), dist);
-
-                float2 idx = floor(uv + 0.5);
-                float2 isEven = step(fmod(abs(idx), 2.0), 0.5);
+                float2 idx = floor(uvGrid + 0.5);
+                float2 isMajor = step(fmod(abs(idx), 2.0), 0.5); 
+                
                 fixed4 grey = fixed4(0.5, 0.5, 0.5, 1.0);
-                fixed4 cU = lerp(grey, colU, isEven.x);
-                fixed4 cV = lerp(grey, colV, isEven.y);
+                fixed4 cU = lerp(grey, colU, isMajor.x);
+                fixed4 cV = lerp(grey, colV, isMajor.y);
 
                 float2 isZero = step(abs(idx), 0.1);
                 cU = lerp(cU, colU * 1.5, isZero.x);
                 cV = lerp(cV, colV * 1.5, isZero.y);
-                float2 linesM = smoothstep(fw * (lineW*2.0 + 1.0), fw * max(0.01, lineW*2.0 - 0.5), abs(uv));
+                float2 linesM = 1.0 - smoothstep(fw * max(0.01, lineW*2.0 - 0.5), fw * (lineW*2.0 + 1.0), abs(uvGrid));
                 lines = max(lines, linesM);
 
                 if (_GridAxisMode > 4.5 && _GridAxisMode < 5.5) {
@@ -107,30 +103,36 @@ Shader "Hidden/PanoramaGridComposite"
                     return; 
                 }
 
-                layer = max(layer, lines.x * cU * fadeOpacity * fadeX);
-                layer = max(layer, lines.y * cV * fadeOpacity * fadeY);
+                layer = max(layer, lines.x * cU * fadeOpacity);
+                layer = max(layer, lines.y * cV * fadeOpacity);
 
                 if (_ShowDiagonals > 0.5) {
                     float d1 = abs(frac(uv.x - uv.y + 0.5) - 0.5);
                     float d2 = abs(frac(uv.x + uv.y + 0.5) - 0.5);
-                    float fwD1 = fwidth(uv.x - uv.y);
-                    float fwD2 = fwidth(uv.x + uv.y);
-                    float lD1 = smoothstep(fwD1*(lineW+1.0), fwD1*max(0.01, lineW-0.5), d1);
-                    float lD2 = smoothstep(fwD2*(lineW+1.0), fwD2*max(0.01, lineW-0.5), d2);
                     
-                    float fadeD1 = smoothstep(1.0, 0.2, fwD1);
-                    float fadeD2 = smoothstep(1.0, 0.2, fwD2);
-
-                    layer = max(layer, max(lD1*fadeD1, lD2*fadeD2) * fixed4(1,1,1,1) * 0.35 * fadeOpacity);
+                    float fwD1 = max(abs(ddx(uv.x - uv.y)) * screenStretch + abs(ddy(uv.x - uv.y)), 0.0001);
+                    float fwD2 = max(abs(ddx(uv.x + uv.y)) * screenStretch + abs(ddy(uv.x + uv.y)), 0.0001);
+                    
+                    float lD1 = 1.0 - smoothstep(fwD1*max(0.01, lineW-0.5), fwD1*(lineW+1.0), d1);
+                    float lD2 = 1.0 - smoothstep(fwD2*max(0.01, lineW-0.5), fwD2*(lineW+1.0), d2);
+                    
+                    layer = max(layer, max(lD1, lD2) * fixed4(1,1,1,1) * 0.35 * fadeOpacity);
                 }
             }
 
             fixed4 frag (v2f i) : SV_Target {
                 fixed4 col = tex2D(_MainTex, i.uv);
+                
+                // 1. THIS IS THE WORLD SPACE RAY DIRECTION
                 float3 dir = UVToDir(i.uv);
                 
                 float3x3 rot = float3x3(_Rot0.xyz, _Rot1.xyz, _Rot2.xyz);
-                float3 localDir = mul(rot, dir);
+                
+                // 2. THIS IS THE FIX: mul(dir, rot) correctly transforms World back to Local 
+                float3 localDir = mul(dir, rot); 
+
+                float latScreen = (0.5 - i.uv.y) * PI;
+                float screenStretch = 1.0 / max(cos(latScreen), 0.0001);
 
                 fixed4 gridLayer = fixed4(0,0,0,0);
                 fixed4 vpLayer = fixed4(0,0,0,0);
@@ -145,18 +147,26 @@ Shader "Hidden/PanoramaGridComposite"
                         float lat = (asin(localDir.y) / (PI * 0.5)) * _Subdivisions;
                         
                         float2 uvSph = float2(lon, lat);
-                        float2 distSph = abs(frac(uvSph + 0.5) - 0.5);
-                        float2 fwSph = fwidth(uvSph);
+                        float2 uvGridSph = uvSph * 2.0;
+                        float2 distSph = abs(frac(uvGridSph + 0.5) - 0.5);
                         
-                        float2 linesSph = smoothstep(fwSph * (lineW + 1.0), fwSph * max(0.01, lineW - 0.5), distSph);
+                        float2 fwSph = abs(ddx(uvGridSph)) * screenStretch + abs(ddy(uvGridSph));
+                        fwSph = max(fwSph, 0.0001);
                         
-                        float2 idx = floor(uvSph + 0.5);
+                        float2 linesSph = 1.0 - smoothstep(fwSph * max(0.01, lineW - 0.5), fwSph * (lineW + 1.0), distSph);
+                        
+                        float2 idx = floor(uvGridSph + 0.5);
+                        float2 isMajor = step(fmod(abs(idx), 2.0), 0.5);
                         float2 isZero = step(abs(idx), 0.1);
                         
-                        fixed4 cLon = lerp(_ColorZ, _ColorZ * 1.5, isZero.x);
-                        fixed4 cLat = lerp(_ColorY, _ColorY * 1.5, isZero.y);
+                        fixed4 grey = fixed4(0.5, 0.5, 0.5, 1.0);
+                        fixed4 cLon = lerp(grey, _ColorZ, isMajor.x);
+                        fixed4 cLat = lerp(grey, _ColorY, isMajor.y);
                         
-                        float2 linesM = smoothstep(fwSph * (lineW*2.0 + 1.0), fwSph * max(0.01, lineW*2.0 - 0.5), abs(uvSph));
+                        cLon = lerp(cLon, _ColorZ * 1.5, isZero.x);
+                        cLat = lerp(cLat, _ColorY * 1.5, isZero.y);
+                        
+                        float2 linesM = 1.0 - smoothstep(fwSph * max(0.01, lineW*2.0 - 0.5), fwSph * (lineW*2.0 + 1.0), abs(uvGridSph));
                         linesSph = max(linesSph, linesM);
                         
                         gridLayer = max(gridLayer, linesSph.x * cLon);
@@ -177,59 +187,62 @@ Shader "Hidden/PanoramaGridComposite"
                         else if (mode == 2) { mask = float3(0,1,0); }
                         else if (mode == 3) { mask = float3(0,0,1); }
 
-                        DrawPlane(localDir.z, localDir.y, localDir.x, _ColorY, _ColorZ, mask.x, lineW, gridLayer);
-                        DrawPlane(localDir.x, localDir.z, localDir.y, _ColorZ, _ColorX, mask.y, lineW, gridLayer);
-                        DrawPlane(localDir.x, localDir.y, localDir.z, _ColorY, _ColorX, mask.z, lineW, gridLayer);
+                        DrawPlane(localDir.z, localDir.y, localDir.x, _ColorY, _ColorZ, mask.x, lineW, screenStretch, gridLayer);
+                        DrawPlane(localDir.x, localDir.z, localDir.y, _ColorZ, _ColorX, mask.y, lineW, screenStretch, gridLayer);
+                        DrawPlane(localDir.x, localDir.y, localDir.z, _ColorY, _ColorX, mask.z, lineW, screenStretch, gridLayer);
 
                         if (mode >= 1 && mode <= 3) 
                         {
                             float horizonDepth = (mode == 1) ? absDir.x : (mode == 2) ? absDir.y : absDir.z;
                             fixed4 horizonColor = (mode == 1) ? _ColorX : (mode == 2) ? _ColorY : _ColorZ;
                             
-                            float fwHz = fwidth(horizonDepth);
+                            float fwHz = abs(ddx(horizonDepth)) * screenStretch + abs(ddy(horizonDepth));
                             float hzThickness = fwHz * max(0.01, lineW * 4.0 + 1.0); 
-                            float hzLine = smoothstep(hzThickness, 0.0, horizonDepth);
+                            
+                            float hzLine = 1.0 - smoothstep(0.0, hzThickness, horizonDepth);
                             
                             gridLayer = max(gridLayer, hzLine * horizonColor);
                         }
                     }
 
                     float vpSize = 0.015; 
-                    DrawPlusVP(localDir, float3(1,0,0), _ColorX, vpSize, vpLayer);
-                    DrawPlusVP(localDir, float3(0,1,0), _ColorY, vpSize, vpLayer);
-                    DrawPlusVP(localDir, float3(0,0,1), _ColorZ, vpSize, vpLayer);
+                    DrawPlusVP(localDir, float3(1,0,0), _ColorX, vpSize, screenStretch, vpLayer);
+                    DrawPlusVP(localDir, float3(0,1,0), _ColorY, vpSize, screenStretch, vpLayer);
+                    DrawPlusVP(localDir, float3(0,0,1), _ColorZ, vpSize, screenStretch, vpLayer);
 
                     if (_ShowDiagonals > 0.5 && mode != 6) {
                         fixed4 colXY = fixed4(1,1,0,1); 
                         fixed4 colXZ = fixed4(1,0,1,1); 
                         fixed4 colYZ = fixed4(0,1,1,1); 
                         
-                        DrawPlusVP(localDir, float3(1,1,0), colXY, vpSize, vpLayer); DrawPlusVP(localDir, float3(-1,1,0), colXY, vpSize, vpLayer);
-                        DrawPlusVP(localDir, float3(1,0,1), colXZ, vpSize, vpLayer); DrawPlusVP(localDir, float3(-1,0,1), colXZ, vpSize, vpLayer);
-                        DrawPlusVP(localDir, float3(0,1,1), colYZ, vpSize, vpLayer); DrawPlusVP(localDir, float3(0,-1,1), colYZ, vpSize, vpLayer);
+                        DrawPlusVP(localDir, float3(1,1,0), colXY, vpSize, screenStretch, vpLayer); DrawPlusVP(localDir, float3(-1,1,0), colXY, vpSize, screenStretch, vpLayer);
+                        DrawPlusVP(localDir, float3(1,0,1), colXZ, vpSize, screenStretch, vpLayer); DrawPlusVP(localDir, float3(-1,0,1), colXZ, vpSize, screenStretch, vpLayer);
+                        DrawPlusVP(localDir, float3(0,1,1), colYZ, vpSize, screenStretch, vpLayer); DrawPlusVP(localDir, float3(0,-1,1), colYZ, vpSize, screenStretch, vpLayer);
                     }
                 }
 
+                // 3. THIS IS THE FIX: Evaluate snapping entirely natively in WORLD SPACE (dir) 
+                // This guarantees the visual ghost line matches the C# snapping vector mathematically.
                 if (length(_GhostNormal.xyz) > 0.1)
                 {
-                    float ghostDist = abs(dot(localDir, _GhostNormal.xyz));
-                    float fwGhost = fwidth(ghostDist);
+                    float ghostDist = abs(dot(dir, _GhostNormal.xyz));
+                    float fwGhost = abs(ddx(ghostDist)) * screenStretch + abs(ddy(ghostDist));
                     float ghostLineW = _Thickness * 0.2 + 0.4;
-                    float ghostLine = smoothstep(fwGhost * (ghostLineW * 2.0 + 1.0), fwGhost * max(0.01, ghostLineW * 2.0 - 0.5), ghostDist);
+                    float ghostLine = 1.0 - smoothstep(fwGhost * max(0.01, ghostLineW * 2.0 - 0.5), fwGhost * (ghostLineW * 2.0 + 1.0), ghostDist);
                     gridLayer = max(gridLayer, ghostLine * _GhostColor); 
                 } 
 
                 if (length(_TargetVP.xyz) > 0.1)
                 {
-                    float vpDot = abs(dot(localDir, _TargetVP.xyz));
-                    float vpSizeRef = 0.01;
+                    float vpDot = abs(dot(dir, _TargetVP.xyz));
+                    float vpSizeRef = 0.015;
                     float ringAngle = vpSizeRef * 3.5; 
                     float ringRadius = cos(ringAngle); 
                     
                     float ringDist = abs(vpDot - ringRadius);
-                    float fwRing = fwidth(vpDot); 
+                    float fwRing = abs(ddx(vpDot)) * screenStretch + abs(ddy(vpDot)); 
                     float ghostLineW = _Thickness * 0.2 + 0.4;
-                    float ringLine = smoothstep(fwRing * (ghostLineW * 2.0 + 1.0), fwRing * max(0.01, ghostLineW * 2.0 - 0.5), ringDist);
+                    float ringLine = 1.0 - smoothstep(fwRing * max(0.01, ghostLineW * 2.0 - 0.5), fwRing * (ghostLineW * 2.0 + 1.0), ringDist);
                     gridLayer = max(gridLayer, ringLine * _GhostColor);
                 }
 

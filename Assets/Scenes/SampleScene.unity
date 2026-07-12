@@ -274,9 +274,10 @@ MonoBehaviour:
   cursorHotspot: {x: 0, y: 0}
   enableSnapping: 0
   useDiagonalSnapping: 0
+  useRotatedGrid: 0
   showGrid: 1
   gridRotation: {x: 0, y: 0, z: 0}
-  gridSubdivisions: 2
+  gridSubdivisions: 1
   activeGridAxis: 2
   gridFalloff: 0.3
   gridThickness: 0.1
@@ -331,6 +332,9 @@ MonoBehaviour:
   reduceResolutionOnPlay: 1
   exportWidth: 1920
   exportHeight: 1080
+  stitchPanoramaWidth: 4096
+  stitchPanoramaHeight: 2048
+  reverseProjectionShader: {fileID: 4800000, guid: 54df9e72588055b46b672fb85f04735f, type: 3}
   root:
     name: 
     id: 
