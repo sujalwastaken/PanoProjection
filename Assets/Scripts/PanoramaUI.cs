@@ -156,11 +156,14 @@ public class PanoramaUI : MonoBehaviour
         deltaTime += (Time.unscaledDeltaTime - deltaTime) * 0.1f;
         fps = 1.0f / deltaTime;
 
-        float scroll = Input.mouseScrollDelta.y;
-        if (Mathf.Abs(scroll) > 0.01f)
+        if (painter == null || painter.currentTool != PanoramaPaintGPU.ToolMode.Transform)
         {
-            projection.perspective -= scroll * scrollSensitivity;
-            projection.perspective = Mathf.Clamp(projection.perspective, 1f, 100f);
+            float scroll = Input.mouseScrollDelta.y;
+            if (Mathf.Abs(scroll) > 0.01f)
+            {
+                projection.perspective -= scroll * scrollSensitivity;
+                projection.perspective = Mathf.Clamp(projection.perspective, 1f, 100f);
+            }
         }
     }
 

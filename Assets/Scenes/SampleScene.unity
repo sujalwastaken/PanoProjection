@@ -263,10 +263,13 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 90e846e20e7f21749ab5a848c0b3e986, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  currentTool: 0
   brushShader: {fileID: 10753, guid: 0000000000000000f000000000000000, type: 0}
   eraserShader: {fileID: 4800000, guid: 571d550733ef3d549b26e828a9958752, type: 3}
   gridCompositeShader: {fileID: 4800000, guid: b34466725eddab543a90441558325766, type: 3}
   sphereBrushShader: {fileID: 4800000, guid: b47cfd12771e15145bd12b1e68d2fddf, type: 3}
+  decalShader: {fileID: 4800000, guid: 7cf910c6d6c828546a08caa4a4c4b778, type: 3}
+  transformShader: {fileID: 4800000, guid: 1a404bdf05665c143b59f9f527ca2265, type: 3}
   rotateSpeed: 4
   zoomSpeed: 2
   drawColor: {r: 0, g: 0, b: 0, a: 1}
